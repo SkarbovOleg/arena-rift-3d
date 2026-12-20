@@ -154,6 +154,7 @@ public class ArenaRiftGame : MonoBehaviour
     GameObject shadowPrefab;
     Texture2D menuBg;
     RenderTexture menuRT;
+    RenderTexture gameRT;
     readonly Dictionary<Mesh, Mesh> smoothedMeshes = new Dictionary<Mesh, Mesh>();
     int menuPanel = 0;
     int shopTab = 0;
@@ -2041,6 +2042,7 @@ public class ArenaRiftGame : MonoBehaviour
     void StartGame(string key)
     {
         EndMenuRender();
+        BeginGameRender();
         if (arenaRoot != null) arenaRoot.gameObject.SetActive(true);
         Cleanup();
         selectedKey = key;
@@ -3463,9 +3465,45 @@ public class ArenaRiftGame : MonoBehaviour
     {
         EnsureStyles();
         if (state == GameState.Menu) { DrawMenu(); return; }
+        float gs = Screen.height / 800f;
+        DrawGameBackdrop(Screen.width, Screen.height, gs);
         if (state == GameState.Over) { DrawEnd(); return; }
         DrawHud();
         if (paused) DrawPause();
+    }
+
+    void BeginGameRender()
+    {
+        if (cam == null) return;
+        int w = Mathf.Max(1, Screen.width), h = Mathf.Max(1, Screen.height);
+        if (gameRT == null || gameRT.width != w || gameRT.height != h)
+        {
+            if (gameRT != null)
+            {
+                cam.targetTexture = null;
+                gameRT.Release();
+                Destroy(gameRT);
+            }
+            gameRT = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
+            gameRT.name = "GameRT";
+            gameRT.Create();
+        }
+        cam.targetTexture = gameRT;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+    }
+
+    void DrawGameBackdrop(float w, float h, float s)
+    {
+        if (menuBg != null)
+        {
+            float bw = w * 1.3f, bh = h * 1.3f;
+            float bx = -(bw - w) * 0.5f - camX * 5f * s;
+            float by = -(bh - h) * 0.5f + camZ * 4f * s;
+            GUI.DrawTexture(new Rect(bx, by, bw, bh), menuBg, ScaleMode.StretchToFill, true);
+        }
+        if (gameRT != null)
+            GUI.DrawTexture(new Rect(0, 0, w, h), gameRT, ScaleMode.StretchToFill, true);
     }
 
     void BeginMenuRender()

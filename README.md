@@ -1,5 +1,7 @@
 # ARENA RIFT 3D — Unity
 
+**Фон игры:** картинка `Assets/Resources/background.png` (ночное небо с планетами и пальмами) показывается и в меню, и во время боя — за ареной. 3D-сцена (меню — боец на подиуме, бой — сама арена) рендерится в прозрачный RenderTexture и накладывается поверх фона; в бою фон слегка параллаксит за камерой. Арена в меню скрывается, чтобы не проступать на фоне.
+
 **Трейлер для YouTube:** `trailer/ArenaRift3D_trailer.mp4` — 30 с, 1920×1080, 30 fps, H.264 + AAC; музыка и титры свои. Обложка — `trailer/thumbnail.png`, текст для описания — `trailer/youtube.txt`. Кадры записывает сама игра: `ArenaRift.exe -trailer -screen-fullscreen 0 -screen-width 1920 -screen-height 1080` (кадры в `Build/trailer_frames/`, 900 шт.; режим не трогает сохранение). Музыка генерируется `trailer/gen_music.py`, титры и сборка — `trailer/filters.txt`.
 
 Полный перенос офлайн-арены 3×3 на Unity (2022.3.62f3, Windows Standalone x64). Вся сцена строится кодом: камера, свет, арена, бойцы, снаряды, HUD — один скрипт `ArenaRiftGame.cs`.
