@@ -1,0 +1,10 @@
+﻿Library/
+Temp/
+Logs/
+UserSettings/
+obj/
+.vs/
+*.csproj
+*.sln
+trailer_frames/
+Build/trailer_frames/
