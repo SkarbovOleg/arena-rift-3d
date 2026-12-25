@@ -102,6 +102,9 @@ public class ArenaRiftGame : MonoBehaviour
     readonly List<FeedItem> feed = new List<FeedItem>();
     readonly List<GemPickup> gemsOnField = new List<GemPickup>();
     readonly List<BushZone> bushZones = new List<BushZone>();
+    readonly List<Wall> waters = new List<Wall>();
+    Texture2D brickTex, waterTex;
+    Material waterMat;
     GameMode mode = GameMode.Deathmatch;
     float gemSpawnTimer = 0f;
     float gemCountdownVal = 0f;
@@ -967,8 +970,8 @@ public class ArenaRiftGame : MonoBehaviour
         var lightGo = new GameObject("Sun");
         var l = lightGo.AddComponent<Light>();
         l.type = LightType.Directional;
-        l.intensity = 1.0f;
-        l.color = new Color(0.88f, 0.93f, 1f);
+        l.intensity = 0.9f;
+        l.color = new Color(1f, 0.97f, 0.93f);
         l.shadows = LightShadows.Soft;
         lightGo.transform.rotation = Quaternion.Euler(52f, -28f, 0f);
         lightGo.transform.position = new Vector3(14f, 28f, 10f);
@@ -978,12 +981,12 @@ public class ArenaRiftGame : MonoBehaviour
         var fillGo = new GameObject("Fill");
         var fl = fillGo.AddComponent<Light>();
         fl.type = LightType.Directional;
-        fl.intensity = 0.35f;
+        fl.intensity = 0.15f;
         fl.color = new Color(0.5f, 0.62f, 1f);
         fl.shadows = LightShadows.None;
         fillGo.transform.rotation = Quaternion.Euler(36f, 150f, 0f);
 
-        RenderSettings.ambientLight = new Color(0.30f, 0.36f, 0.48f);
+        RenderSettings.ambientLight = new Color(0.38f, 0.4f, 0.43f);
         RenderSettings.fog = true;
         RenderSettings.fogColor = new Color(0.035f, 0.05f, 0.09f);
         RenderSettings.fogMode = FogMode.Linear;
@@ -1190,6 +1193,19 @@ public class ArenaRiftGame : MonoBehaviour
         sfxSource.PlayOneShot(c);
     }
 
+    void AddTileSym(int i0, int j0, int wi, int wj, float h)
+    {
+        AddTileRect(i0, j0, wi, wj, h);
+        AddTileRect(-i0 - wi, j0, wi, wj, h);
+        AddTileRect(i0, -j0 - wj, wi, wj, h);
+        AddTileRect(-i0 - wi, -j0 - wj, wi, wj, h);
+    }
+
+    void AddTileRect(int i0, int j0, int wi, int wj, float h)
+    {
+        AddWall(2f * i0 + wi, 2f * j0 + wj, 2f * wi, 2f * wj, h);
+    }
+
     void AddWall(float cx, float cz, float w, float d, float h)
     {
         walls.Add(new Wall
@@ -1203,19 +1219,105 @@ public class ArenaRiftGame : MonoBehaviour
         go.transform.SetParent(arenaRoot, false);
         go.transform.localScale = new Vector3(w, h, d);
         go.transform.position = new Vector3(cx, h / 2f, cz);
-        go.GetComponent<Renderer>().material = Mat(new Color(0.11f, 0.17f, 0.27f));
+        Material bm = Mat(Color.white);
+        bm.mainTexture = brickTex;
+        bm.mainTextureScale = new Vector2(Mathf.Max(0.5f, w / 2f), Mathf.Max(0.35f, h / 2f));
+        bm.SetFloat("_Glossiness", 0.1f);
+        go.GetComponent<Renderer>().material = bm;
         var col = go.GetComponent<Collider>();
         if (col != null) Destroy(col);
 
-        // неоновая кромка сверху
-        var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        strip.name = "WallNeon";
-        strip.transform.SetParent(arenaRoot, false);
-        strip.transform.localScale = new Vector3(w + 0.04f, 0.06f, d + 0.04f);
-        strip.transform.position = new Vector3(cx, h + 0.03f, cz);
-        strip.GetComponent<Renderer>().material = Mat(new Color(0.10f, 0.42f, 0.38f), true);
-        var sc = strip.GetComponent<Collider>();
-        if (sc != null) Destroy(sc);
+        // тёмная окантовка и розовая крышка, как у игрушечных кирпичных стен
+        var trim = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        trim.name = "WallTrim";
+        trim.transform.SetParent(arenaRoot, false);
+        trim.transform.localScale = new Vector3(w + 0.16f, 0.07f, d + 0.16f);
+        trim.transform.position = new Vector3(cx, h + 0.005f, cz);
+        trim.GetComponent<Renderer>().material = Mat(new Color(0.2f, 0.09f, 0.15f));
+        var tc = trim.GetComponent<Collider>();
+        if (tc != null) Destroy(tc);
+
+        var cap = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        cap.name = "WallCap";
+        cap.transform.SetParent(arenaRoot, false);
+        cap.transform.localScale = new Vector3(w + 0.08f, 0.16f, d + 0.08f);
+        cap.transform.position = new Vector3(cx, h + 0.11f, cz);
+        cap.GetComponent<Renderer>().material = Mat(new Color(0.93f, 0.58f, 0.7f));
+        var cc = cap.GetComponent<Collider>();
+        if (cc != null) Destroy(cc);
+    }
+
+    void AddBushSym(int i0, int j0, int wi, int wj)
+    {
+        AddBushCluster(i0, j0, wi, wj);
+        AddBushCluster(-i0 - wi, j0, wi, wj);
+        AddBushCluster(i0, -j0 - wj, wi, wj);
+        AddBushCluster(-i0 - wi, -j0 - wj, wi, wj);
+    }
+
+    void AddBushCluster(int i0, int j0, int wi, int wj)
+    {
+        bushZones.Add(new BushZone { x = 2f * i0 + wi, z = 2f * j0 + wj, hw = wi, hd = wj });
+        Color[] leaves =
+        {
+            new Color(0.17f, 0.47f, 0.27f),
+            new Color(0.22f, 0.55f, 0.3f),
+            new Color(0.29f, 0.64f, 0.35f)
+        };
+        Color[] petals = { new Color(0.62f, 0.36f, 0.86f), new Color(0.76f, 0.52f, 1f) };
+        for (int ti = i0; ti < i0 + wi; ti++)
+        {
+            for (int tj = j0; tj < j0 + wj; tj++)
+            {
+                float tx = 2f * ti + 1f, tz = 2f * tj + 1f;
+                for (int k = 0; k < 4; k++)
+                {
+                    float ox = (k == 0 || k == 2) ? -0.42f : 0.42f;
+                    float oz = k < 2 ? -0.42f : 0.42f;
+                    float sz = 0.8f + 0.08f * ((k + ti + tj) % 3);
+                    AddBall(arenaRoot, "BushLeaf", new Vector3(tx + ox, 0.4f, tz + oz),
+                        new Vector3(sz, sz * 0.8f, sz), leaves[((k + ti + tj) % 3 + 3) % 3]);
+                }
+                AddBall(arenaRoot, "BushLeaf", new Vector3(tx, 0.5f, tz),
+                    new Vector3(0.86f, 0.66f, 0.86f), leaves[0]);
+                for (int k = 0; k < 4; k++)
+                {
+                    float ox = Random.Range(-0.55f, 0.55f);
+                    float oz = Random.Range(-0.55f, 0.55f);
+                    float hgt = Random.Range(0.28f, 0.46f);
+                    AddCone(arenaRoot, "BushFlower",
+                        new Vector3(tx + ox, 0.78f + hgt * 0.5f, tz + oz),
+                        new Vector3(0.17f, hgt, 0.17f), petals[k % 2], 0f, Random.Range(-16f, 16f));
+                }
+            }
+        }
+    }
+
+    void AddWaterSym(int i0, int j0, int wi, int wj)
+    {
+        AddWaterCluster(i0, j0, wi, wj);
+        AddWaterCluster(-i0 - wi, j0, wi, wj);
+        AddWaterCluster(i0, -j0 - wj, wi, wj);
+        AddWaterCluster(-i0 - wi, -j0 - wj, wi, wj);
+    }
+
+    void AddWaterCluster(int i0, int j0, int wi, int wj)
+    {
+        float w = wi * 2f, d = wj * 2f;
+        float cx = 2f * i0 + w / 2f, cz = 2f * j0 + d / 2f;
+        waters.Add(new Wall
+        {
+            minX = cx - w / 2f, maxX = cx + w / 2f,
+            minZ = cz - d / 2f, maxZ = cz + d / 2f
+        });
+        var go = GameObject.CreatePrimitive(PrimitiveType.Plane);
+        go.name = "Water";
+        go.transform.SetParent(arenaRoot, false);
+        go.transform.localScale = new Vector3(w / 10f, 1f, d / 10f);
+        go.transform.position = new Vector3(cx, 0.025f, cz);
+        go.GetComponent<Renderer>().material = waterMat;
+        var c = go.GetComponent<Collider>();
+        if (c != null) Destroy(c);
     }
 
     void AddSpawnRing(float x, float z, Color c)
@@ -1236,15 +1338,76 @@ public class ArenaRiftGame : MonoBehaviour
         var t = new Texture2D(S, S, TextureFormat.RGBA32, false);
         t.wrapMode = TextureWrapMode.Repeat;
         t.filterMode = FilterMode.Bilinear;
-        Color baseC = new Color(0.06f, 0.09f, 0.15f);
-        Color lineC = new Color(0.14f, 0.20f, 0.32f);
+        Color light = new Color(0.9f, 0.855f, 0.6f);
+        Color dark = new Color(0.68f, 0.84f, 0.64f);
         for (int y = 0; y < S; y++)
         {
             for (int x = 0; x < S; x++)
             {
-                bool line = x < 4 || y < 4;
-                Color c = line ? lineC : baseC;
-                if (!line && ((x * 7 + y * 13) % 7 == 0)) c = new Color(c.r + 0.012f, c.g + 0.014f, c.b + 0.02f, 1f);
+                bool even = ((x / 64) + (y / 64)) % 2 == 0;
+                Color c = even ? light : dark;
+                // периодический шум без шва на границе тайла
+                float n = (Mathf.Sin(x * 0.098f) * Mathf.Cos(y * 0.098f) + Mathf.Sin((x + y) * 0.049f)) * 0.018f;
+                c = new Color(Mathf.Clamp01(c.r + n), Mathf.Clamp01(c.g + n), Mathf.Clamp01(c.b + n), 1f);
+                // мелкие травинки
+                if (((x * 37 + y * 91 + x * y * 13) % 173) == 0)
+                    c = Color.Lerp(c, even ? new Color(0.84f, 0.8f, 0.52f) : new Color(0.6f, 0.78f, 0.56f), 0.5f);
+                if (((x * 53 + y * 29 + x * y * 7) % 211) == 0)
+                    c = Color.Lerp(c, new Color(0.98f, 0.97f, 0.9f), 0.55f);
+                t.SetPixel(x, y, c);
+            }
+        }
+        t.Apply();
+        return t;
+    }
+
+    Texture2D MakeBrickTex()
+    {
+        const int S = 128;
+        var t = new Texture2D(S, S, TextureFormat.RGBA32, false);
+        t.wrapMode = TextureWrapMode.Repeat;
+        t.filterMode = FilterMode.Bilinear;
+        Color top = new Color(0.94f, 0.57f, 0.69f);
+        Color bot = new Color(0.83f, 0.42f, 0.56f);
+        Color mortar = new Color(0.55f, 0.25f, 0.38f);
+        for (int y = 0; y < S; y++)
+        {
+            for (int x = 0; x < S; x++)
+            {
+                int row = y / 32;
+                int bx = (x + (row % 2) * 32) % 64;
+                bool mortarPx = (y % 32) < 4 || bx < 4;
+                Color c = mortar;
+                if (!mortarPx)
+                {
+                    float g = (y % 32) / 32f;
+                    c = Color.Lerp(bot, top, g);
+                    int ly = y % 32;
+                    if (ly > 26) c = Color.Lerp(c, new Color(1f, 0.8f, 0.86f), 0.35f);
+                    else if (ly < 8) c *= 0.94f;
+                }
+                float n = (((x * 37 + y * 91) % 17) - 8) / 8f * 0.015f;
+                t.SetPixel(x, y, new Color(Mathf.Clamp01(c.r + n), Mathf.Clamp01(c.g + n), Mathf.Clamp01(c.b + n), 1f));
+            }
+        }
+        t.Apply();
+        return t;
+    }
+
+    Texture2D MakeWaterTex()
+    {
+        const int S = 128;
+        var t = new Texture2D(S, S, TextureFormat.RGBA32, false);
+        t.wrapMode = TextureWrapMode.Repeat;
+        t.filterMode = FilterMode.Bilinear;
+        for (int y = 0; y < S; y++)
+        {
+            for (int x = 0; x < S; x++)
+            {
+                float n = (Mathf.Sin((x + y) * 0.1f) + Mathf.Sin((x - y) * 0.07f)) * 0.5f;
+                Color c = Color.Lerp(new Color(0.04f, 0.55f, 0.88f), new Color(0.2f, 0.78f, 0.98f), 0.5f + n * 0.3f);
+                bool dash = ((x + (y / 32) * 23) % 64) < 22 && (y % 32) >= 12 && (y % 32) <= 16;
+                if (dash) c = Color.Lerp(c, Color.white, 0.85f);
                 t.SetPixel(x, y, c);
             }
         }
@@ -1265,7 +1428,7 @@ public class ArenaRiftGame : MonoBehaviour
                 float nx = (x + 0.5f) / S * 2f - 1f;
                 float ny = (y + 0.5f) / S * 2f - 1f;
                 float d = Mathf.Sqrt(nx * nx + ny * ny);
-                float a = Mathf.Clamp01((d - 0.55f) / 0.65f) * 0.55f;
+                float a = Mathf.Clamp01((d - 0.55f) / 0.65f) * 0.3f;
                 t.SetPixel(x, y, new Color(0f, 0f, 0f, a));
             }
         }
@@ -1276,61 +1439,50 @@ public class ArenaRiftGame : MonoBehaviour
     void BuildArena()
     {
         arenaRoot = new GameObject("Arena").transform;
+        brickTex = MakeBrickTex();
+        waterTex = MakeWaterTex();
+        waterMat = Mat(Color.white);
+        waterMat.mainTexture = waterTex;
+        waterMat.mainTextureScale = new Vector2(2f, 1f);
+        waterMat.SetFloat("_Glossiness", 0.2f);
 
         var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
         ground.name = "Ground";
         ground.transform.SetParent(arenaRoot, false);
-        ground.transform.localScale = new Vector3(4.3f, 1f, 4.3f);
+        ground.transform.localScale = new Vector3(4.4f, 1f, 4.4f);
         ground.transform.position = new Vector3(0f, 0f, 0f);
-        Material gm = Mat(new Color(0.06f, 0.09f, 0.15f));
+        Material gm = Mat(Color.white);
         gm.mainTexture = MakeGroundTex();
-        gm.mainTextureScale = new Vector2(8f, 8f);
+        gm.mainTextureScale = new Vector2(11f, 11f);
+        gm.SetFloat("_Glossiness", 0.05f);
         ground.GetComponent<Renderer>().material = gm;
         var gc = ground.GetComponent<Collider>();
         if (gc != null) Destroy(gc);
 
         // внешние стены
-        AddWall(0f, -ARENA_HALF - 0.5f, ARENA_HALF * 2f + 2f, 1f, 2.4f);
-        AddWall(0f, ARENA_HALF + 0.5f, ARENA_HALF * 2f + 2f, 1f, 2.4f);
-        AddWall(-ARENA_HALF - 0.5f, 0f, 1f, ARENA_HALF * 2f + 2f, 2.4f);
-        AddWall(ARENA_HALF + 0.5f, 0f, 1f, ARENA_HALF * 2f + 2f, 2.4f);
+        AddWall(0f, -ARENA_HALF - 0.5f, ARENA_HALF * 2f + 2f, 1f, 1.2f);
+        AddWall(0f, ARENA_HALF + 0.5f, ARENA_HALF * 2f + 2f, 1f, 1.2f);
+        AddWall(-ARENA_HALF - 0.5f, 0f, 1f, ARENA_HALF * 2f + 2f, 1.2f);
+        AddWall(ARENA_HALF + 0.5f, 0f, 1f, ARENA_HALF * 2f + 2f, 1.2f);
 
-        // центр и укрытия
-        AddWall(0f, 0f, 5f, 5f, 2.2f);
-        AddWall(-9f, 0f, 3f, 7f, 2f);
-        AddWall(9f, 0f, 3f, 7f, 2f);
-        AddWall(0f, -9f, 7f, 3f, 2f);
-        AddWall(0f, 9f, 7f, 3f, 2f);
+        // внутренние стены: тайл 2×2, квадрант + зеркала по x и z (одинаковая высота — без стыков)
+        AddTileSym(0, 0, 1, 1, 1.7f);    // центр
+        AddTileSym(0, 5, 1, 1, 1.7f);    // сверху и снизу от центра
+        AddTileSym(0, 8, 1, 1, 1.7f);    // у верхнего и нижнего края
+        AddTileSym(2, 6, 3, 1, 1.7f);    // Т-образная: перекладина
+        AddTileSym(3, 5, 1, 1, 1.7f);    // Т-образная: ножка
+        AddTileSym(6, 6, 1, 2, 1.7f);    // Г-образная: длинная часть
+        AddTileSym(7, 6, 1, 1, 1.7f);    // Г-образная: короткая часть
+        AddTileSym(7, 8, 1, 1, 1.7f);    // квадрат у угла
+        AddTileSym(9, 2, 1, 2, 1.7f);    // выступ у боковой стены
 
-        AddWall(-13.5f, -13.5f, 5f, 2f, 1.8f);
-        AddWall(-13.5f, -13.5f, 2f, 5f, 1.8f);
-        AddWall(13.5f, 13.5f, 5f, 2f, 1.8f);
-        AddWall(13.5f, 13.5f, 2f, 5f, 1.8f);
-        AddWall(-13.5f, 13.5f, 5f, 2f, 1.8f);
-        AddWall(-13.5f, 13.5f, 2f, 5f, 1.8f);
-        AddWall(13.5f, -13.5f, 5f, 2f, 1.8f);
-        AddWall(13.5f, -13.5f, 2f, 5f, 1.8f);
+        // кусты с фиолетовыми цветами
+        AddBushSym(4, 8, 2, 1);
+        AddBushSym(7, 2, 1, 2);
+        AddBushSym(1, 3, 1, 1);
 
-        AddWall(-8f, 12f, 4f, 2f, 1.6f);
-        AddWall(8f, -12f, 4f, 2f, 1.6f);
-        AddWall(-8f, -12f, 4f, 2f, 1.6f);
-        AddWall(8f, 12f, 4f, 2f, 1.6f);
-
-        // кусты (декор)
-        float[,] bushes = { { -17, -3 }, { 17, 3 }, { -3, -17 }, { 3, 17 }, { -6, 15 }, { 6, -15 } };
-        Material bushMat = Mat(new Color(0.18f, 0.48f, 0.30f));
-        for (int i = 0; i < bushes.GetLength(0); i++)
-        {
-            var b = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            b.name = "Bush";
-            b.transform.SetParent(arenaRoot, false);
-            b.transform.localScale = new Vector3(3.2f, 1f, 3.2f);
-            b.transform.position = new Vector3(bushes[i, 0], 0.5f, bushes[i, 1]);
-            b.GetComponent<Renderer>().material = bushMat;
-            var bc = b.GetComponent<Collider>();
-            if (bc != null) Destroy(bc);
-            bushZones.Add(new BushZone { x = bushes[i, 0], z = bushes[i, 1], hw = 1.6f, hd = 1.6f });
-        }
+        // вода: блокирует проход бойцам, но не снарядам
+        AddWaterSym(1, 8, 2, 1);
 
         AddSpawnRing(-17f, 17f, new Color(0.25f, 0.84f, 0.78f));
         AddSpawnRing(17f, -17f, new Color(1f, 0.29f, 0.36f));
@@ -1363,7 +1515,13 @@ public class ArenaRiftGame : MonoBehaviour
     bool Collides(float x, float z, float r)
     {
         if (Mathf.Abs(x) > ARENA_HALF - r || Mathf.Abs(z) > ARENA_HALF - r) return true;
-        return PointInWall(x, z, r);
+        if (PointInWall(x, z, r)) return true;
+        for (int i = 0; i < waters.Count; i++)
+        {
+            Wall w = waters[i];
+            if (x > w.minX - r && x < w.maxX + r && z > w.minZ - r && z < w.maxZ + r) return true;
+        }
+        return false;
     }
 
     void MoveEntity(Unit e, float dx, float dz)
@@ -2180,6 +2338,15 @@ public class ArenaRiftGame : MonoBehaviour
     void Update()
     {
         if (trailerMode) UpdateTrailer();
+        if (waterMat != null)
+        {
+            Vector2 wo = waterMat.mainTextureOffset;
+            wo.x += 0.16f * Time.deltaTime;
+            wo.y += 0.06f * Time.deltaTime;
+            wo.x -= Mathf.Floor(wo.x);
+            wo.y -= Mathf.Floor(wo.y);
+            waterMat.mainTextureOffset = wo;
+        }
 
         if (shotMenu && (state == GameState.Menu || state == GameState.Over || state == GameState.Play))
         {
