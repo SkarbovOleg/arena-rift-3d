@@ -168,6 +168,7 @@ public class ArenaRiftGame : MonoBehaviour
     Mesh sphereMesh, capsuleMesh, coneMesh;
     GameObject shadowPrefab;
     Texture2D menuBg;
+    int testSkin = -1;
     RenderTexture menuRT;
     RenderTexture gameRT;
     readonly Dictionary<Mesh, Mesh> smoothedMeshes = new Dictionary<Mesh, Mesh>();
@@ -295,7 +296,7 @@ public class ArenaRiftGame : MonoBehaviour
         trophies = new int[defs.Length];
         for (int i = 0; i < defs.Length; i++)
             trophies[i] = PlayerPrefs.GetInt("trophy_" + defs[i].key, 0);
-        if (!System.Array.Exists(System.Environment.GetCommandLineArgs(), a => a == "-shotmenu" || a == "-shotbrawlers" || a == "-shotend" || a == "-shotroad" || a == "-shotshop" || a == "-shotmodes" || a == "-shothot" || a == "-shotshowdown" || a == "-simshowdown" || a == "-trailer"))
+        if (!System.Array.Exists(System.Environment.GetCommandLineArgs(), a => a == "-shotmenu" || a == "-shotbrawlers" || a == "-shotend" || a == "-shotroad" || a == "-shotshop" || a == "-shotmodes" || a == "-shothot" || a == "-shotshowdown" || a == "-simshowdown" || a == "-trailer" || a.StartsWith("-shotgear") || a == "-shotvector"))
             CheckTrophyRoad();
         SetupCameraAndLights();
         BuildAudio();
@@ -392,6 +393,22 @@ public class ArenaRiftGame : MonoBehaviour
         {
             shotMenu = true;
             menuPanel = 8;
+        }
+        for (int gi = 0; gi < 6; gi++)
+        {
+            if (System.Array.IndexOf(args, "-shotgear" + gi) >= 0)
+            {
+                testSkin = gi;
+                shotMenu = true;
+                RefreshMenuSkins();
+            }
+        }
+        if (System.Array.IndexOf(args, "-shotvector") >= 0)
+        {
+            shotMenu = true;
+            selectedKey = "vector";
+            for (int k = 0; k < menuModels.Length; k++)
+                if (menuModels[k] != null) menuModels[k].SetActive(k == 1);
         }
         if (System.Array.IndexOf(args, "-shotphantom") >= 0)
         {
@@ -937,6 +954,7 @@ public class ArenaRiftGame : MonoBehaviour
 
     int EquippedSkin(string bkey)
     {
+        if (testSkin >= 0) return Mathf.Clamp(testSkin, 0, skins.Length - 1);
         int idx = Mathf.Clamp(PlayerPrefs.GetInt("equip_" + bkey, 0), 0, skins.Length - 1);
         if (!SkinOwned(bkey, idx)) idx = 0;
         return idx;
@@ -2051,6 +2069,13 @@ public class ArenaRiftGame : MonoBehaviour
         Color hairHi = bodyC;
         Color lightC = Color.Lerp(bodyC, Color.white, 0.35f);
 
+        // одежда под скин
+        if (skin.id == "gold") { pantsC = new Color(0.33f, 0.12f, 0.16f); darkC = new Color(0.25f, 0.09f, 0.12f); soleC = new Color(0.95f, 0.8f, 0.35f); }
+        else if (skin.id == "neon") { pantsC = new Color(0.04f, 0.07f, 0.12f); darkC = new Color(0.02f, 0.04f, 0.08f); soleC = new Color(0.2f, 0.95f, 1f); }
+        else if (skin.id == "flame") { pantsC = new Color(0.1f, 0.07f, 0.07f); darkC = new Color(0.08f, 0.05f, 0.05f); soleC = new Color(1f, 0.5f, 0.15f); }
+        else if (skin.id == "ice") { pantsC = new Color(0.72f, 0.86f, 0.96f); darkC = new Color(0.4f, 0.6f, 0.78f); soleC = new Color(0.95f, 0.99f, 1f); }
+        else if (skin.id == "storm") { pantsC = new Color(0.15f, 0.11f, 0.26f); darkC = new Color(0.1f, 0.07f, 0.18f); soleC = new Color(1f, 0.88f, 0.3f); }
+
         // ноги с кедами: пивот в бедре
         for (int sgn = -1; sgn <= 1; sgn += 2)
         {
@@ -2172,6 +2197,12 @@ public class ArenaRiftGame : MonoBehaviour
         Color skinC = new Color(0.94f, 0.78f, 0.63f);
         Color darkC = new Color(0.12f, 0.14f, 0.2f);
         Color gunC = new Color(0.12f, 0.15f, 0.22f);
+        Color bootC = new Color(0.09f, 0.1f, 0.15f);
+        if (skin.id == "gold") { darkC = new Color(0.3f, 0.11f, 0.14f); bootC = new Color(0.95f, 0.78f, 0.3f); }
+        else if (skin.id == "neon") { darkC = new Color(0.04f, 0.07f, 0.12f); bootC = new Color(0.2f, 0.95f, 1f); }
+        else if (skin.id == "flame") { darkC = new Color(0.1f, 0.07f, 0.07f); bootC = new Color(0.9f, 0.38f, 0.1f); }
+        else if (skin.id == "ice") { darkC = new Color(0.55f, 0.72f, 0.88f); bootC = new Color(0.86f, 0.95f, 1f); }
+        else if (skin.id == "storm") { darkC = new Color(0.15f, 0.11f, 0.26f); bootC = new Color(1f, 0.86f, 0.3f); }
 
         for (int sgn = -1; sgn <= 1; sgn += 2)
         {
@@ -2179,7 +2210,7 @@ public class ArenaRiftGame : MonoBehaviour
             pivot.SetParent(root, false);
             pivot.localPosition = new Vector3(0.19f * sgn, 0.80f, 0f);
             AddCapsulePart(pivot, "LegMesh", new Vector3(0f, -0.28f, 0f), new Vector3(0.13f, 0.19f, 0.13f), darkC);
-            AddBall(pivot, "Boot", new Vector3(0f, -0.56f, 0.08f), new Vector3(0.32f, 0.24f, 0.46f), new Color(0.09f, 0.1f, 0.15f));
+            AddBall(pivot, "Boot", new Vector3(0f, -0.56f, 0.08f), new Vector3(0.32f, 0.24f, 0.46f), bootC);
         }
 
         AddBall(root, "Hips", new Vector3(0f, 0.92f, 0f), new Vector3(0.72f, 0.4f, 0.56f), bodyC, skin.emissive);
@@ -2223,6 +2254,104 @@ public class ArenaRiftGame : MonoBehaviour
         foreach (var c in root.GetComponentsInChildren<Collider>()) Destroy(c);
     }
 
+    float HeadTop(BrawlerDef def)
+    {
+        if (def.key == "phantom") return 2.62f;
+        if (def.key == "beam") return 2.42f;
+        if (def.key == "tank") return 2.5f;
+        if (def.key == "blitz") return 2.52f;
+        return 2.56f;
+    }
+
+    void AddSkinGear(GameObject root, BrawlerDef def, SkinDef skin)
+    {
+        string id = skin.id;
+        if (id == "default") return;
+        Transform tr = root.transform;
+        float top = HeadTop(def);
+        float hw = 0.86f;
+        if (def.key == "phantom") hw = 0.85f;
+        else if (def.key == "tank") hw = 1.0f;
+        else if (def.key == "beam") hw = 0.9f;
+        else if (def.key == "blitz") hw = 0.9f;
+
+        if (id == "gold")
+        {
+            Color gold = new Color(1f, 0.82f, 0.25f);
+            Color goldDark = new Color(0.82f, 0.6f, 0.14f);
+            AddBall(tr, "GearCrown", new Vector3(0f, top, 0f), new Vector3(hw, 0.12f, hw), gold, true);
+            AddCone(tr, "GearCrownSpike", new Vector3(0f, top + 0.12f, 0f), new Vector3(0.15f, 0.3f, 0.15f), gold, 0f, 0f, 0f, true);
+            for (int k = 0; k < 4; k++)
+            {
+                float a = k * Mathf.PI * 0.5f + Mathf.PI * 0.25f;
+                AddCone(tr, "GearCrownSpike", new Vector3(Mathf.Cos(a) * hw * 0.32f, top + 0.06f, Mathf.Sin(a) * hw * 0.32f),
+                    new Vector3(0.11f, 0.22f, 0.11f), gold, 0f, 0f, 0f, true);
+            }
+            AddBall(tr, "GearPauldron", new Vector3(-0.56f, 1.66f, 0f), new Vector3(0.3f, 0.22f, 0.3f), gold, true);
+            AddBall(tr, "GearPauldron", new Vector3(0.56f, 1.66f, 0f), new Vector3(0.3f, 0.22f, 0.3f), gold, true);
+            AddBox(tr, "GearCape", new Vector3(0f, 1.34f, -0.46f), new Vector3(0.72f, 0.78f, 0.06f), goldDark);
+            AddBox(tr, "GearChest", new Vector3(0f, 1.36f, 0.4f), new Vector3(0.2f, 0.26f, 0.05f), goldDark);
+            AddBall(tr, "GearBelt", new Vector3(0f, 0.94f, 0.01f), new Vector3(0.8f, 0.13f, 0.62f), gold, true);
+        }
+        else if (id == "neon")
+        {
+            Color neon = new Color(0.2f, 0.95f, 1f);
+            Color dark = new Color(0.05f, 0.09f, 0.16f);
+            AddBall(tr, "GearHeadBand", new Vector3(0f, top, 0f), new Vector3(hw, 0.12f, hw), dark);
+            AddBall(tr, "GearEar", new Vector3(-hw * 0.6f, top - 0.2f, 0f), new Vector3(0.2f, 0.3f, 0.26f), neon, true);
+            AddBall(tr, "GearEar", new Vector3(hw * 0.6f, top - 0.2f, 0f), new Vector3(0.2f, 0.3f, 0.26f), neon, true);
+            AddBox(tr, "GearStripe", new Vector3(0f, 1.32f, 0.42f), new Vector3(0.1f, 0.52f, 0.06f), neon, 0f, 0f, 0f, true);
+            AddBox(tr, "GearBelt", new Vector3(0f, 0.94f, 0.41f), new Vector3(0.5f, 0.07f, 0.06f), neon, 0f, 0f, 0f, true);
+            AddCone(tr, "GearFin", new Vector3(-0.4f, 1.82f, -0.38f), new Vector3(0.16f, 0.78f, 0.12f), neon, -28f, 18f, 0f, true);
+            AddCone(tr, "GearFin", new Vector3(0.4f, 1.82f, -0.38f), new Vector3(0.16f, 0.78f, 0.12f), neon, -28f, -18f, 0f, true);
+            AddBall(tr, "GearPadNeon", new Vector3(-0.56f, 1.66f, 0f), new Vector3(0.3f, 0.22f, 0.3f), neon, true);
+            AddBall(tr, "GearPadNeon", new Vector3(0.56f, 1.66f, 0f), new Vector3(0.3f, 0.22f, 0.3f), neon, true);
+            AddBox(tr, "GearCollarNeon", new Vector3(0f, 1.56f, 0f), new Vector3(0.84f, 0.07f, 0.72f), neon, 0f, 0f, 0f, true);
+        }
+        else if (id == "flame")
+        {
+            Color fire = new Color(1f, 0.42f, 0.08f);
+            Color fireHi = new Color(1f, 0.78f, 0.25f);
+            AddCone(tr, "GearFlame", new Vector3(0f, top + 0.12f, 0f), new Vector3(0.28f, 0.48f, 0.28f), fire, 0f, 0f, 0f, true);
+            AddCone(tr, "GearFlame", new Vector3(-0.22f, top + 0.02f, 0.02f), new Vector3(0.18f, 0.34f, 0.18f), fireHi, 0f, 16f, 0f, true);
+            AddCone(tr, "GearFlame", new Vector3(0.22f, top + 0.02f, 0.02f), new Vector3(0.18f, 0.34f, 0.18f), fireHi, 0f, -16f, 0f, true);
+            AddCone(tr, "GearFlame", new Vector3(-hw * 0.68f, 1.82f, -0.05f), new Vector3(0.14f, 0.38f, 0.14f), fire, 0f, 24f, 0f, true);
+            AddCone(tr, "GearFlame", new Vector3(hw * 0.68f, 1.82f, -0.05f), new Vector3(0.14f, 0.38f, 0.14f), fire, 0f, -24f, 0f, true);
+            AddCone(tr, "GearTail", new Vector3(0f, 1.7f, -0.48f), new Vector3(0.44f, 0.9f, 0.3f), fire, 20f, 0f, 0f, true);
+            AddBox(tr, "GearEmberBelt", new Vector3(0f, 0.94f, 0.41f), new Vector3(0.45f, 0.07f, 0.06f), fireHi, 0f, 0f, 0f, true);
+        }
+        else if (id == "ice")
+        {
+            Color ice = new Color(0.72f, 0.94f, 1f);
+            Color iceDeep = new Color(0.45f, 0.75f, 1f);
+            AddCone(tr, "GearIce", new Vector3(0f, top + 0.12f, 0f), new Vector3(0.24f, 0.5f, 0.24f), ice, 0f, 0f, 0f, true);
+            AddCone(tr, "GearIce", new Vector3(-0.24f, top + 0.02f, 0f), new Vector3(0.16f, 0.34f, 0.16f), ice, 0f, 20f, 0f, true);
+            AddCone(tr, "GearIce", new Vector3(0.24f, top + 0.02f, 0f), new Vector3(0.16f, 0.34f, 0.16f), ice, 0f, -20f, 0f, true);
+            AddCone(tr, "GearIce", new Vector3(0f, top + 0.02f, 0.26f), new Vector3(0.14f, 0.3f, 0.14f), iceDeep, -25f, 0f, 0f, true);
+            AddCone(tr, "GearIce", new Vector3(-hw * 0.68f, 1.82f, 0f), new Vector3(0.14f, 0.38f, 0.14f), iceDeep, 0f, 22f, 0f, true);
+            AddCone(tr, "GearIce", new Vector3(hw * 0.68f, 1.82f, 0f), new Vector3(0.14f, 0.38f, 0.14f), iceDeep, 0f, -22f, 0f, true);
+            AddBox(tr, "GearIceCape", new Vector3(0f, 1.3f, -0.46f), new Vector3(0.72f, 0.8f, 0.07f), iceDeep);
+            AddBall(tr, "GearFur", new Vector3(0f, 1.58f, 0f), new Vector3(0.86f, 0.24f, 0.76f), new Color(0.94f, 0.97f, 1f));
+            AddBall(tr, "GearIceBelt", new Vector3(0f, 0.94f, 0.01f), new Vector3(0.8f, 0.13f, 0.62f), iceDeep);
+        }
+        else if (id == "storm")
+        {
+            Color storm = new Color(0.3f, 0.22f, 0.55f);
+            Color bolt = new Color(1f, 0.88f, 0.25f);
+            AddBall(tr, "GearCloud", new Vector3(0f, top + 0.06f, 0f), new Vector3(hw, 0.22f, hw * 0.9f), storm);
+            AddBox(tr, "GearBolt", new Vector3(-0.08f, top + 0.26f, 0.04f), new Vector3(0.3f, 0.06f, 0.06f), bolt, 0f, 35f, 0f, true);
+            AddBox(tr, "GearBolt", new Vector3(0.1f, top + 0.18f, 0.04f), new Vector3(0.24f, 0.05f, 0.05f), bolt, 0f, -40f, 0f, true);
+            AddBall(tr, "GearPad", new Vector3(-0.56f, 1.66f, 0f), new Vector3(0.3f, 0.22f, 0.3f), storm);
+            AddBall(tr, "GearPad", new Vector3(0.56f, 1.66f, 0f), new Vector3(0.3f, 0.22f, 0.3f), storm);
+            AddBox(tr, "GearChestBolt", new Vector3(0f, 1.34f, 0.42f), new Vector3(0.3f, 0.07f, 0.06f), bolt, 0f, 40f, 0f, true);
+            AddBox(tr, "GearChestBolt", new Vector3(0f, 1.34f, 0.42f), new Vector3(0.3f, 0.07f, 0.06f), bolt, 0f, -40f, 0f, true);
+            AddBox(tr, "GearCloak", new Vector3(0f, 1.3f, -0.46f), new Vector3(0.8f, 0.9f, 0.07f), storm);
+            AddBall(tr, "GearBeltBolt", new Vector3(0f, 0.94f, 0.01f), new Vector3(0.8f, 0.13f, 0.62f), new Color(0.2f, 0.15f, 0.36f));
+        }
+
+        foreach (var c in root.GetComponentsInChildren<Collider>()) Destroy(c);
+    }
+
     GameObject CreateUnitVisual(BrawlerDef def, int team)
     {
         var root = new GameObject("Unit " + def.name);
@@ -2235,6 +2364,7 @@ public class ArenaRiftGame : MonoBehaviour
         if (def.key == "phantom" && shadowPrefab != null)
         {
             BuildPhantomModel(root, team, skin, bodyC, teamC, EquippedSkin(def.key) == 0);
+            AddSkinGear(root, def, skin);
             return root;
         }
 
@@ -2246,6 +2376,8 @@ public class ArenaRiftGame : MonoBehaviour
         {
             BuildChibi(root, def, skin, bodyC, teamC);
         }
+
+        AddSkinGear(root, def, skin);
 
         var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         ring.name = "Ring";
@@ -3730,20 +3862,23 @@ public class ArenaRiftGame : MonoBehaviour
 
     void RefreshMenuSkins()
     {
+        if (menuStage == null || menuModels == null) return;
         for (int i = 0; i < menuModels.Length; i++)
         {
-            if (menuModels[i] == null) continue;
-            BrawlerDef d = defs[i];
-            SkinDef sk = skins[EquippedSkin(d.key)];
-            Transform tr = menuModels[i].transform;
-            Color c = BodyColorFor(d);
-            ApplySkinColor(FindRenderer(tr, "Body"), c, sk.emissive);
-            ApplySkinColor(FindRenderer(tr, "Visor"), sk.visor, sk.emissive);
-            ApplySkinColor(FindRenderer(tr, "Visor2"), sk.visor, sk.emissive);
-            ApplySkinColor(FindRenderer(tr, "ArmL/ArmMesh"), c, sk.emissive);
-            ApplySkinColor(FindRenderer(tr, "ArmR/ArmMesh"), c, sk.emissive);
-            ApplySkinColor(FindRenderer(tr, "Cap"), c, sk.emissive);
-            ApplySkinColor(FindRenderer(tr, "Brim"), c, sk.emissive);
+            GameObject old = menuModels[i];
+            if (old == null) continue;
+            Vector3 pos = old.transform.localPosition;
+            Vector3 scl = old.transform.localScale;
+            Quaternion rot = old.transform.localRotation;
+            bool active = old.activeSelf;
+            GameObject fresh = CreateUnitVisual(defs[i], 0);
+            fresh.transform.SetParent(menuStage, false);
+            fresh.transform.localPosition = pos;
+            fresh.transform.localScale = scl;
+            fresh.transform.localRotation = rot;
+            fresh.SetActive(active);
+            menuModels[i] = fresh;
+            Destroy(old);
         }
     }
 
