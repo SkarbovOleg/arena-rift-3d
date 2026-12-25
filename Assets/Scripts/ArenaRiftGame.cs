@@ -14,9 +14,11 @@ public class ArenaRiftGame : MonoBehaviour
     const int NAV_N = 40;
 
     enum GameState { Menu, Play, Over }
-    enum GameMode { Deathmatch, Gems, HotZone }
+    enum GameMode { Deathmatch, Gems, HotZone, Showdown }
 
     class GemPickup { public GameObject go; public float x, z; }
+    class CubePickup { public GameObject go; public float x, z; }
+    class Crate { public GameObject go; public float x, z, hp, maxHp; }
     class BushZone { public float x, z, hw, hd; }
     const float ZONE_X = 9f, ZONE_Z = 8f, ZONE_R = 2.8f;
 
@@ -70,6 +72,9 @@ public class ArenaRiftGame : MonoBehaviour
         public bool moving;
         public float bobT;
         public int gems;
+        public int cubes;
+        public float baseMaxHp;
+        public float dmgMul = 1f;
         public bool hidden;
         public int gadgetCharges;
         public float gadgetCd;
@@ -101,6 +106,8 @@ public class ArenaRiftGame : MonoBehaviour
     readonly List<Particle> particles = new List<Particle>();
     readonly List<FeedItem> feed = new List<FeedItem>();
     readonly List<GemPickup> gemsOnField = new List<GemPickup>();
+    readonly List<CubePickup> cubePickups = new List<CubePickup>();
+    readonly List<Crate> crates = new List<Crate>();
     readonly List<BushZone> bushZones = new List<BushZone>();
     readonly List<Wall> waters = new List<Wall>();
     Texture2D brickTex, waterTex;
@@ -110,6 +117,11 @@ public class ArenaRiftGame : MonoBehaviour
     float gemCountdownVal = 0f;
     int gemCountdownTeam = -1;
     float[] zoneProgress = new float[2];
+    float zoneRadius = 30f;
+    float zoneDps = 220f;
+    float showdownTime = 0f;
+    int showdownPlace = 0;
+    Texture2D crateTex;
     GameObject zoneVisual;
     AudioClip clipGem;
     readonly bool[,] navBlocked = new bool[NAV_N, NAV_N];
@@ -176,6 +188,8 @@ public class ArenaRiftGame : MonoBehaviour
     int boxes;
     string boxResult = "";
     bool trailerMode = false;
+    bool simShowdown = false;
+    float simT = 0f;
     int trailerFrame = 0;
     string trailerDir = "";
     int coins = 0, gems = 0;
@@ -281,7 +295,7 @@ public class ArenaRiftGame : MonoBehaviour
         trophies = new int[defs.Length];
         for (int i = 0; i < defs.Length; i++)
             trophies[i] = PlayerPrefs.GetInt("trophy_" + defs[i].key, 0);
-        if (!System.Array.Exists(System.Environment.GetCommandLineArgs(), a => a == "-shotmenu" || a == "-shotbrawlers" || a == "-shotend" || a == "-shotroad" || a == "-shotshop" || a == "-shotmodes" || a == "-shothot" || a == "-trailer"))
+        if (!System.Array.Exists(System.Environment.GetCommandLineArgs(), a => a == "-shotmenu" || a == "-shotbrawlers" || a == "-shotend" || a == "-shotroad" || a == "-shotshop" || a == "-shotmodes" || a == "-shothot" || a == "-shotshowdown" || a == "-simshowdown" || a == "-trailer"))
             CheckTrophyRoad();
         SetupCameraAndLights();
         BuildAudio();
@@ -396,6 +410,19 @@ public class ArenaRiftGame : MonoBehaviour
         {
             shotMenu = true;
             selectedKey = "phantom";
+            StartGame("phantom");
+        }
+        if (System.Array.IndexOf(args, "-shotshowdown") >= 0)
+        {
+            shotMenu = true;
+            mode = GameMode.Showdown;
+            StartGame("phantom");
+        }
+        if (System.Array.IndexOf(args, "-simshowdown") >= 0)
+        {
+            simShowdown = true;
+            mode = GameMode.Showdown;
+            Time.timeScale = 4f;
             StartGame("phantom");
         }
         if (System.Array.IndexOf(args, "-shotend") >= 0)
@@ -1394,6 +1421,35 @@ public class ArenaRiftGame : MonoBehaviour
         return t;
     }
 
+    Texture2D MakeCrateTex()
+    {
+        const int S = 64;
+        var t = new Texture2D(S, S, TextureFormat.RGBA32, false);
+        t.wrapMode = TextureWrapMode.Clamp;
+        t.filterMode = FilterMode.Bilinear;
+        for (int y = 0; y < S; y++)
+        {
+            for (int x = 0; x < S; x++)
+            {
+                Color c = new Color(0.66f, 0.45f, 0.22f);
+                int plank = y / 16;
+                int off = (plank % 2) * 16;
+                if ((x + off) % 32 < 3 || y % 16 < 3)
+                    c = new Color(0.38f, 0.24f, 0.11f);
+                else
+                {
+                    float g = 0.88f + 0.12f * Mathf.Sin(x * 0.4f + y * 0.9f + plank * 1.7f);
+                    c = new Color(c.r * g, c.g * g, c.b * g);
+                }
+                if ((x < 6 || x > S - 7) && (y < 6 || y > S - 7))
+                    c = new Color(0.5f, 0.52f, 0.56f);
+                t.SetPixel(x, y, c);
+            }
+        }
+        t.Apply();
+        return t;
+    }
+
     Texture2D MakeWaterTex()
     {
         const int S = 128;
@@ -1440,6 +1496,7 @@ public class ArenaRiftGame : MonoBehaviour
     {
         arenaRoot = new GameObject("Arena").transform;
         brickTex = MakeBrickTex();
+        crateTex = MakeCrateTex();
         waterTex = MakeWaterTex();
         waterMat = Mat(Color.white);
         waterMat.mainTexture = waterTex;
@@ -1527,8 +1584,8 @@ public class ArenaRiftGame : MonoBehaviour
     void MoveEntity(Unit e, float dx, float dz)
     {
         const float r = 0.45f;
-        if (!Collides(e.x + dx, e.z, r)) e.x += dx;
-        if (!Collides(e.x, e.z + dz, r)) e.z += dz;
+        if (!Collides(e.x + dx, e.z, r) && !PointInCrate(e.x + dx, e.z, r)) e.x += dx;
+        if (!Collides(e.x, e.z + dz, r) && !PointInCrate(e.x, e.z + dz, r)) e.z += dz;
         e.x = Mathf.Clamp(e.x, -ARENA_HALF + 0.5f, ARENA_HALF - 0.5f);
         e.z = Mathf.Clamp(e.z, -ARENA_HALF + 0.5f, ARENA_HALF - 0.5f);
     }
@@ -1701,11 +1758,15 @@ public class ArenaRiftGame : MonoBehaviour
         foreach (var f in effects) if (f.go != null) Destroy(f.go);
         foreach (var pt in particles) if (pt.go != null) Destroy(pt.go);
         foreach (var g in gemsOnField) if (g.go != null) Destroy(g.go);
+        foreach (var cr in crates) if (cr != null && cr.go != null) Destroy(cr.go);
+        foreach (var cp in cubePickups) if (cp.go != null) Destroy(cp.go);
         units.Clear();
         projectiles.Clear();
         effects.Clear();
         particles.Clear();
         gemsOnField.Clear();
+        crates.Clear();
+        cubePickups.Clear();
     }
 
     Unit CreateUnit(string key, int team, Vector2 pos, bool isPlayer)
@@ -1715,7 +1776,7 @@ public class ArenaRiftGame : MonoBehaviour
         Unit u = new Unit
         {
             def = def, team = team, isPlayer = isPlayer,
-            x = pos.x, z = pos.y, hp = def.hp * power, maxHp = def.hp * power,
+            x = pos.x, z = pos.y, hp = def.hp * power, maxHp = def.hp * power, baseMaxHp = def.hp * power,
             spawnX = pos.x, spawnZ = pos.y,
             power = power,
             strafeDir = Random.value < 0.5f ? 1f : -1f,
@@ -2218,25 +2279,55 @@ public class ArenaRiftGame : MonoBehaviour
         gemCountdownVal = 0f;
         gemSpawnTimer = 0.8f;
         zoneProgress[0] = zoneProgress[1] = 0f;
+        showdownTime = 0f;
+        zoneRadius = 30f;
+        showdownPlace = 0;
+        if (shotMenu && mode == GameMode.Showdown) showdownTime = 65f;
         if (zoneVisual != null) zoneVisual.SetActive(mode == GameMode.HotZone);
 
         var pool = new List<string>();
         foreach (var d in defs) if (d.key != key && IsUnlocked(d.key)) pool.Add(d.key);
         if (pool.Count == 0) pool.Add(key);
 
-        Vector2[] blueSpawns = { new Vector2(-17f, 17f), new Vector2(-17f, 13.5f), new Vector2(-13f, 18f) };
-        Vector2[] redSpawns = { new Vector2(17f, -17f), new Vector2(17f, -13.5f), new Vector2(13f, -18f) };
+        if (mode == GameMode.Showdown)
+        {
+            Vector2[] spots =
+            {
+                new Vector2(-17f, 17f), new Vector2(17f, -17f), new Vector2(-17f, -17f),
+                new Vector2(17f, 17f), new Vector2(7f, 17f), new Vector2(-7f, -17f)
+            };
+            CreateUnit(key, 0, spots[0], true);
+            var allBots = new List<string>();
+            foreach (var d in defs) if (d.key != key) allBots.Add(d.key);
+            if (allBots.Count == 0) allBots.Add(key);
+            for (int i = 1; i < spots.Length; i++)
+                CreateUnit(allBots[Random.Range(0, allBots.Count)], i, spots[i], false);
+            SpawnCrates();
+        }
+        else
+        {
+            Vector2[] blueSpawns = { new Vector2(-17f, 17f), new Vector2(-17f, 13.5f), new Vector2(-13f, 18f) };
+            Vector2[] redSpawns = { new Vector2(17f, -17f), new Vector2(17f, -13.5f), new Vector2(13f, -18f) };
 
-        CreateUnit(key, 0, blueSpawns[0], true);
-        CreateUnit(pool[Random.Range(0, pool.Count)], 0, blueSpawns[1], false);
-        CreateUnit(pool[Random.Range(0, pool.Count)], 0, blueSpawns[2], false);
-        for (int i = 0; i < 3; i++)
-            CreateUnit(pool[Random.Range(0, pool.Count)], 1, redSpawns[i], false);
+            CreateUnit(key, 0, blueSpawns[0], true);
+            CreateUnit(pool[Random.Range(0, pool.Count)], 0, blueSpawns[1], false);
+            CreateUnit(pool[Random.Range(0, pool.Count)], 0, blueSpawns[2], false);
+            for (int i = 0; i < 3; i++)
+                CreateUnit(pool[Random.Range(0, pool.Count)], 1, redSpawns[i], false);
+        }
 
         camX = units[0].x;
         camZ = units[0].z;
         UpdateCamera(1f);
         ShowCenter("В БОЙ!", new Color(0.25f, 0.84f, 0.78f), 1.3f);
+        if (shotMenu && mode == GameMode.Showdown)
+        {
+            Unit sp = units[0];
+            sp.x = 0f; sp.z = 4f;
+            sp.go.transform.position = new Vector3(sp.x, 0f, sp.z);
+            camX = sp.x; camZ = sp.z;
+            UpdateCamera(1f);
+        }
     }
 
     void ShowCenter(string text, Color color, float seconds)
@@ -2338,6 +2429,27 @@ public class ArenaRiftGame : MonoBehaviour
     void Update()
     {
         if (trailerMode) UpdateTrailer();
+        if (simShowdown)
+        {
+            simT += Time.unscaledDeltaTime;
+            if (state == GameState.Over || simT > 45f)
+            {
+                Unit pl = GetPlayer();
+                string line = "state=" + state + " place=" + showdownPlace + " alive=" + AliveCount()
+                    + " units=" + units.Count + " crates=" + crates.Count + " cubes=" + cubePickups.Count
+                    + " playerCubes=" + (pl != null ? pl.cubes : -1)
+                    + " playerHp=" + (pl != null ? Mathf.RoundToInt(pl.hp) : -1)
+                    + " t=" + showdownTime.ToString("F1") + " left=" + timeLeft.ToString("F1");
+                try
+                {
+                    System.IO.File.WriteAllText(
+                        System.IO.Path.Combine(Application.dataPath, "..", "showdown_test.txt"), line);
+                }
+                catch (System.Exception ex) { Debug.LogError("sim write failed: " + ex.Message); }
+                Debug.Log("SHOWDOWN_TEST " + line);
+                Application.Quit();
+            }
+        }
         if (waterMat != null)
         {
             Vector2 wo = waterMat.mainTextureOffset;
@@ -2416,11 +2528,12 @@ public class ArenaRiftGame : MonoBehaviour
             Unit e = units[i];
             if (!e.alive)
             {
+                if (mode == GameMode.Showdown) continue;
                 e.respawn -= dt;
                 if (e.respawn <= 0f) Respawn(e);
                 continue;
             }
-            if (e.isPlayer && !trailerMode) UpdatePlayer(e, dt);
+            if (e.isPlayer && !trailerMode && !simShowdown) UpdatePlayer(e, dt);
             else UpdateBot(e, dt);
             UpdateBuffs(e, dt);
         }
@@ -2444,6 +2557,7 @@ public class ArenaRiftGame : MonoBehaviour
         UpdateProjectiles(dt);
         if (mode == GameMode.Gems) UpdateGems(dt);
         if (mode == GameMode.HotZone) UpdateHotZone(dt);
+        if (mode == GameMode.Showdown) UpdateShowdown(dt);
         UpdateVisibility();
         UpdateEffects(dt);
         UpdateCamera(dt);
@@ -2659,7 +2773,7 @@ public class ArenaRiftGame : MonoBehaviour
             float a = angle;
             if (d.shotCount > 1)
                 a += (i - (d.shotCount - 1) / 2f) * (d.shotSpread / (d.shotCount - 1));
-            SpawnProjectile(e, a, d.shotDmg * e.power, d.shotSpeed, d.shotRange, d.shotRadius, false,
+            SpawnProjectile(e, a, d.shotDmg * e.power * e.dmgMul, d.shotSpeed, d.shotRange, d.shotRadius, false,
                 e.team == 0 ? new Color(0.62f, 0.91f, 1f) : new Color(1f, 0.54f, 0.59f), d.splash);
         }
         SpawnBurst(e.x + Mathf.Sin(angle) * 0.9f, e.z + Mathf.Cos(angle) * 0.9f, e.def.color, 2, 1.5f);
@@ -2685,7 +2799,7 @@ public class ArenaRiftGame : MonoBehaviour
                 float dist = Mathf.Sqrt(dx * dx + dz * dz);
                 if (dist < d.superRadius)
                 {
-                    Damage(t, d.superDmg * e.power, e);
+                    Damage(t, d.superDmg * e.power * e.dmgMul, e);
                     if (dist > 0.01f) MoveEntity(t, dx / dist * 1.4f, dz / dist * 1.4f);
                 }
             }
@@ -2695,13 +2809,13 @@ public class ArenaRiftGame : MonoBehaviour
             for (int i = 0; i < d.superCount; i++)
             {
                 float a = angle + (i - (d.superCount - 1) / 2f) * d.superSpread;
-                SpawnProjectile(e, a, d.superDmg * e.power, d.superSpeed, d.superRange, d.superRadius, false,
+                SpawnProjectile(e, a, d.superDmg * e.power * e.dmgMul, d.superSpeed, d.superRange, d.superRadius, false,
                     new Color(1f, 0.82f, 0.4f), d.splash);
             }
         }
         else if (d.superType == "rail")
         {
-            SpawnProjectile(e, angle, d.superDmg * e.power, d.superSpeed, d.superRange, d.superRadius, true,
+            SpawnProjectile(e, angle, d.superDmg * e.power * e.dmgMul, d.superSpeed, d.superRange, d.superRadius, true,
                 new Color(1f, 0.82f, 0.4f), d.splash);
         }
         else if (d.superType == "heal")
@@ -2735,7 +2849,7 @@ public class ArenaRiftGame : MonoBehaviour
                 if (!t.alive || t.team == e.team) continue;
                 float dx = t.x - e.x, dz = t.z - e.z;
                 if (dx * dx + dz * dz <= d.superRadius * d.superRadius)
-                    Damage(t, d.superDmg * e.power, e);
+                    Damage(t, d.superDmg * e.power * e.dmgMul, e);
             }
         }
 
@@ -2780,6 +2894,24 @@ public class ArenaRiftGame : MonoBehaviour
                 if (p.traveled > p.range) { dead = true; break; }
                 if (Mathf.Abs(p.x) > ARENA_HALF || Mathf.Abs(p.z) > ARENA_HALF) { dead = true; break; }
                 if (PointInWall(p.x, p.z, 0.05f)) { dead = true; break; }
+
+                for (int ci = 0; ci < crates.Count; ci++)
+                {
+                    Crate cr = crates[ci];
+                    float cdx = cr.x - p.x, cdz = cr.z - p.z;
+                    float crr = 0.62f + p.radius;
+                    if (cdx * cdx + cdz * cdz < crr * crr)
+                    {
+                        cr.hp -= p.dmg;
+                        SpawnBurst(cr.x, cr.z, new Color(0.85f, 0.62f, 0.32f), 4, 2f);
+                        PlaySfx(clipHit);
+                        if (cr.hp <= 0f) DestroyCrate(ci);
+                        if (p.splash > 0f) { Explode(p, p.x, p.z); dead = true; }
+                        else if (!p.pierce) dead = true;
+                        break;
+                    }
+                }
+                if (dead) break;
 
                 for (int j = 0; j < units.Count; j++)
                 {
@@ -2884,6 +3016,7 @@ public class ArenaRiftGame : MonoBehaviour
             if (mode == GameMode.Deathmatch) score[attacker.team]++;
         }
         if (target.isPlayer) ShowCenter("ТЫ ВЫБЫЛ", new Color(1f, 0.54f, 0.59f), 1.6f);
+        if (mode == GameMode.Showdown && target.isPlayer) EndGame();
         if (mode == GameMode.Deathmatch && (score[0] >= WIN_SCORE || score[1] >= WIN_SCORE)) EndGame();
     }
 
@@ -2938,6 +3071,22 @@ public class ArenaRiftGame : MonoBehaviour
                 e.aim = Mathf.Atan2(tdx, tdz);
                 e.go.transform.rotation = Quaternion.Euler(0f, e.aim * Mathf.Rad2Deg, 0f);
                 UseGadget(e);
+            }
+        }
+
+        if (mode == GameMode.Showdown)
+        {
+            float zd = Mathf.Sqrt(e.x * e.x + e.z * e.z);
+            if (zd > zoneRadius - 1.5f)
+            {
+                float ux = zd > 0.01f ? e.x / zd : 0f, uz = zd > 0.01f ? e.z / zd : 0f;
+                MoveEntity(e, -ux * e.def.speed * dt, -uz * e.def.speed * dt);
+                e.moving = true;
+                e.aim = target != null ? Mathf.Atan2(target.x - e.x, target.z - e.z) : Mathf.Atan2(-ux, -uz);
+                e.go.transform.rotation = Quaternion.Euler(0f, e.aim * Mathf.Rad2Deg, 0f);
+                if (target != null && HasLOS(e.x, e.z, target.x, target.z) && e.ammo >= 1 && e.shootCd <= 0f)
+                    Fire(e, e.aim + (e.def.shotCount > 1 ? 0f : Random.Range(-0.05f, 0.05f)));
+                return;
             }
         }
 
@@ -3069,6 +3218,128 @@ public class ArenaRiftGame : MonoBehaviour
         return dx * dx + dz * dz <= 3.2f * 3.2f;
     }
 
+    int AliveCount()
+    {
+        int n = 0;
+        for (int i = 0; i < units.Count; i++) if (units[i].alive) n++;
+        return n;
+    }
+
+    bool PointInCrate(float x, float z, float r)
+    {
+        for (int i = 0; i < crates.Count; i++)
+        {
+            Crate c = crates[i];
+            if (Mathf.Abs(x - c.x) < 0.62f + r && Mathf.Abs(z - c.z) < 0.62f + r) return true;
+        }
+        return false;
+    }
+
+    void SpawnCrates()
+    {
+        Vector2[] spots =
+        {
+            new Vector2(6f, 0f), new Vector2(-6f, 0f), new Vector2(0f, 6f), new Vector2(0f, -6f),
+            new Vector2(6f, 6f), new Vector2(-6f, 6f), new Vector2(6f, -6f), new Vector2(-6f, -6f),
+            new Vector2(4f, 10f), new Vector2(-4f, 10f), new Vector2(4f, -10f), new Vector2(-4f, -10f)
+        };
+        for (int i = 0; i < spots.Length; i++)
+        {
+            float x = spots[i].x, z = spots[i].y;
+            if (Collides(x, z, 0.9f)) continue;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = "Crate";
+            go.transform.SetParent(arenaRoot, false);
+            go.transform.localScale = new Vector3(1.1f, 1.1f, 1.1f);
+            go.transform.position = new Vector3(x, 0.55f, z);
+            Material m = Mat(Color.white);
+            m.mainTexture = crateTex;
+            m.SetFloat("_Glossiness", 0.1f);
+            go.GetComponent<Renderer>().material = m;
+            var c = go.GetComponent<Collider>();
+            if (c != null) Destroy(c);
+            crates.Add(new Crate { go = go, x = x, z = z, hp = 900f, maxHp = 900f });
+        }
+    }
+
+    void SpawnCubePickup(float x, float z)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = "PowerCube";
+        go.transform.localScale = Vector3.one * 0.5f;
+        go.transform.position = new Vector3(x, 0.75f, z);
+        go.transform.rotation = Quaternion.Euler(20f, 35f, 15f);
+        go.GetComponent<Renderer>().material = Mat(new Color(1f, 0.78f, 0.25f), true);
+        var c = go.GetComponent<Collider>();
+        if (c != null) Destroy(c);
+        cubePickups.Add(new CubePickup { go = go, x = x, z = z });
+    }
+
+    void DestroyCrate(int idx)
+    {
+        Crate cr = crates[idx];
+        crates.RemoveAt(idx);
+        SpawnBurst(cr.x, cr.z, new Color(0.85f, 0.62f, 0.32f), 10, 3f);
+        SpawnRing(cr.x, cr.z, new Color(1f, 0.8f, 0.35f), 1.8f, 0.35f);
+        PlaySfx(clipDeath);
+        Destroy(cr.go);
+        SpawnCubePickup(cr.x + Random.Range(-0.15f, 0.15f), cr.z + Random.Range(-0.15f, 0.15f));
+    }
+
+    void UpdateShowdown(float dt)
+    {
+        showdownTime += dt;
+        float k = Mathf.Clamp01((showdownTime - 15f) / 90f);
+        zoneRadius = Mathf.Lerp(30f, 3.5f, k);
+
+        // урон вне безопасной зоны
+        for (int i = 0; i < units.Count; i++)
+        {
+            Unit u = units[i];
+            if (!u.alive) continue;
+            float d = Mathf.Sqrt(u.x * u.x + u.z * u.z);
+            if (d > zoneRadius)
+            {
+                u.hp -= zoneDps * dt;
+                if (u.hp <= 0f) KillUnit(u, null);
+            }
+        }
+
+        // подбор кубов силы
+        for (int i = cubePickups.Count - 1; i >= 0; i--)
+        {
+            CubePickup c = cubePickups[i];
+            c.go.transform.Rotate(0f, 120f * dt, 0f);
+            c.go.transform.position = new Vector3(c.x, 0.75f + Mathf.Sin(Time.time * 3f + c.x) * 0.12f, c.z);
+            bool taken = false;
+            for (int j = 0; j < units.Count; j++)
+            {
+                Unit u = units[j];
+                if (!u.alive) continue;
+                float dx = u.x - c.x, dz = u.z - c.z;
+                if (dx * dx + dz * dz < 1.05f * 1.05f)
+                {
+                    u.cubes++;
+                    u.maxHp = u.baseMaxHp * (1f + 0.1f * u.cubes);
+                    u.hp = Mathf.Min(u.maxHp, u.hp + u.baseMaxHp * 0.1f);
+                    u.dmgMul = 1f + 0.1f * u.cubes;
+                    PlaySfx(clipGem);
+                    SpawnRing(u.x, u.z, new Color(1f, 0.82f, 0.35f), 1.4f, 0.3f);
+                    taken = true;
+                    break;
+                }
+            }
+            if (taken)
+            {
+                Destroy(c.go);
+                cubePickups.RemoveAt(i);
+            }
+        }
+
+        // конец боя: остался один
+        if (AliveCount() <= 1) EndGame();
+    }
+
     int TeamGems(int team)
     {
         int sum = 0;
@@ -3186,7 +3457,7 @@ public class ArenaRiftGame : MonoBehaviour
             Unit u = units[i];
             if (!u.alive) { u.hidden = false; continue; }
             float dx = pl != null ? u.x - pl.x : 0f, dz = pl != null ? u.z - pl.z : 0f;
-            bool h = u.team == 1 && InBush(u) && pl != null && (dx * dx + dz * dz) > 3.2f * 3.2f;
+            bool h = u.team != 0 && InBush(u) && pl != null && (dx * dx + dz * dz) > 3.2f * 3.2f;
             u.hidden = h;
             u.go.SetActive(!h);
         }
@@ -3290,16 +3561,34 @@ public class ArenaRiftGame : MonoBehaviour
             score[0] = Mathf.RoundToInt(zoneProgress[0]);
             score[1] = Mathf.RoundToInt(zoneProgress[1]);
         }
+        else if (mode == GameMode.Showdown)
+        {
+            int alive = 0;
+            bool playerAlive = false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (!units[i].alive) continue;
+                alive++;
+                if (units[i].isPlayer) playerAlive = true;
+            }
+            showdownPlace = playerAlive ? Mathf.Max(1, alive) : alive + 1;
+            score[0] = showdownPlace == 1 ? 2 : 0;
+            score[1] = showdownPlace == 1 ? 0 : 2;
+        }
         state = GameState.Over;
 
         int idx = SelectedIndex();
         int before = trophies[idx];
-        int delta = score[0] > score[1] ? 8 : (score[0] == score[1] ? 2 : -4);
+        int delta;
+        if (mode == GameMode.Showdown)
+            delta = showdownPlace == 1 ? 10 : (showdownPlace == 2 ? 3 : -4);
+        else
+            delta = score[0] > score[1] ? 8 : (score[0] == score[1] ? 2 : -4);
         int after = Mathf.Max(0, before + delta);
         lastTrophyDelta = after - before;
         lastPowerGain = 0;
         lastCoinGain = 0;
-        if (!shotMenu && !trailerMode)
+        if (!shotMenu && !trailerMode && !simShowdown)
         {
             int win = score[0] > score[1] ? 1 : (score[0] == score[1] ? 0 : -1);
             lastPowerGain = win > 0 ? 14 : (win == 0 ? 6 : 5);
@@ -4587,6 +4876,7 @@ public class ArenaRiftGame : MonoBehaviour
     {
         if (m == GameMode.Gems) return "КРИСТАЛЛЫ";
         if (m == GameMode.HotZone) return "ГОРЯЧАЯ ЗОНА";
+        if (m == GameMode.Showdown) return "СТОЛКНОВЕНИЕ";
         return "БОЙ ДО 10";
     }
 
@@ -4594,6 +4884,7 @@ public class ArenaRiftGame : MonoBehaviour
     {
         if (m == GameMode.Gems) return "Кристальный центр";
         if (m == GameMode.HotZone) return "Пылающий круг";
+        if (m == GameMode.Showdown) return "Ночная арена";
         return "Арена";
     }
 
@@ -4601,13 +4892,14 @@ public class ArenaRiftGame : MonoBehaviour
     {
         if (m == GameMode.Gems) return "Собирай кристаллы и удержи 10 штук 15 секунд.";
         if (m == GameMode.HotZone) return "Стой в зоне и набери 100% захвата, пока враг не сделал то же.";
+        if (m == GameMode.Showdown) return "Все против всех: ломай ящики, собирай кубы силы и останься последним. Зона сжимается!";
         return "Командный бой: кто первым наберёт 10 убийств.";
     }
 
     void DrawModeIcon(Rect r, GameMode m, float s)
     {
         Color c = m == GameMode.Gems ? new Color(0.25f, 0.9f, 0.85f)
-            : (m == GameMode.HotZone ? new Color(1f, 0.55f, 0.2f) : new Color(0.45f, 0.75f, 1f));
+            : (m == GameMode.HotZone ? new Color(1f, 0.55f, 0.2f) : (m == GameMode.Showdown ? new Color(0.78f, 0.42f, 1f) : new Color(0.45f, 0.75f, 1f)));
         Color bg = new Color(c.r * 0.22f, c.g * 0.22f, c.b * 0.22f, 1f);
         DrawRound(r, bg, c, 10);
         float cx = r.x + r.width / 2f, cy = r.y + r.height / 2f, d = r.width * 0.34f;
@@ -4620,6 +4912,11 @@ public class ArenaRiftGame : MonoBehaviour
             Rect2(cx - d * 0.9f, cy - d * 0.9f, d * 1.8f, d * 1.8f, c);
             Rect2(cx - d * 0.5f, cy - d * 0.5f, d * 1.0f, d * 1.0f, bg);
         }
+        else if (m == GameMode.Showdown)
+        {
+            RectRot(cx, cy, d * 1.5f, d * 1.5f, 45f, c);
+            RectRot(cx, cy, d * 0.55f, d * 0.55f, 45f, bg);
+        }
         else
         {
             Rect2(cx - d * 0.9f, cy - d * 0.15f, d * 1.8f, d * 0.3f, c);
@@ -4629,7 +4926,7 @@ public class ArenaRiftGame : MonoBehaviour
 
     void DrawModeSelectPanel(float w, float h, float s)
     {
-        float pw = 780 * s, ph = 560 * s;
+        float pw = 780 * s, ph = 700 * s;
         Rect p = new Rect((w - pw) / 2f, (h - ph) / 2f, pw, ph);
         DrawRound(p, new Color(0.05f, 0.08f, 0.13f, 0.97f), new Color(0.22f, 0.32f, 0.48f, 1f), 24);
         Txt(new Rect(p.x, p.y + 12 * s, pw, 34 * s), "ВЫБОР РЕЖИМА", 22 * s, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -4638,11 +4935,11 @@ public class ArenaRiftGame : MonoBehaviour
         if (RoundButton(close, "×", new Color(0.18f, 0.22f, 0.3f, 1f), new Color(0.3f, 0.15f, 0.2f, 1f), new Color(0.3f, 0.38f, 0.5f, 0.9f), 20 * s, new Color(0.9f, 0.93f, 1f, 1f)))
             menuPanel = 0;
 
-        GameMode[] modes = { GameMode.Deathmatch, GameMode.Gems, GameMode.HotZone };
+        GameMode[] modes = { GameMode.Deathmatch, GameMode.Gems, GameMode.HotZone, GameMode.Showdown };
         for (int i = 0; i < modes.Length; i++)
         {
             GameMode m = modes[i];
-            Rect row = new Rect(p.x + 26 * s, p.y + 64 * s + i * 146 * s, pw - 52 * s, 134 * s);
+            Rect row = new Rect(p.x + 26 * s, p.y + 64 * s + i * 142 * s, pw - 52 * s, 134 * s);
             bool sel = mode == m;
             bool hover = row.Contains(Event.current.mousePosition);
             DrawRound(row, sel ? new Color(0.10f, 0.20f, 0.26f, 1f) : new Color(0.07f, 0.10f, 0.16f, 1f),
@@ -4654,7 +4951,7 @@ public class ArenaRiftGame : MonoBehaviour
 
             Txt(new Rect(row.x + 138 * s, row.y + 14 * s, row.width - 300 * s, 30 * s), ModeName(m), 20 * s, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
             Txt(new Rect(row.x + 138 * s, row.y + 46 * s, row.width - 300 * s, 22 * s), ModeMap(m), 13 * s, new Color(1f, 0.82f, 0.4f), TextAnchor.MiddleLeft);
-            Txt(new Rect(row.x + 138 * s, row.y + 74 * s, row.width - 300 * s, 44 * s), ModeDesc(m), 12 * s, new Color(0.75f, 0.82f, 0.94f), TextAnchor.UpperLeft, FontStyle.Normal, true);
+            Txt(new Rect(row.x + 138 * s, row.y + 74 * s, row.width - 340 * s, 44 * s), ModeDesc(m), 12 * s, new Color(0.75f, 0.82f, 0.94f), TextAnchor.UpperLeft, FontStyle.Normal, true);
 
             Rect btn = new Rect(row.x + row.width - 180 * s, row.y + 46 * s, 164 * s, 46 * s);
             if (RoundButton(btn, sel ? "ВЫБРАНО" : "ВЫБРАТЬ",
@@ -4753,6 +5050,49 @@ public class ArenaRiftGame : MonoBehaviour
         return clicked;
     }
 
+    void DrawShowdownOverlay(float w, float h, float s)
+    {
+        Unit pl = GetPlayer();
+        if (cam != null)
+        {
+            int segs = 72;
+            bool hasPrev = false;
+            Vector2 prev = Vector2.zero;
+            for (int k = 0; k <= segs; k++)
+            {
+                float a = k * Mathf.PI * 2f / segs;
+                Vector3 sp = cam.WorldToScreenPoint(new Vector3(Mathf.Cos(a) * zoneRadius, 0.15f, Mathf.Sin(a) * zoneRadius));
+                if (sp.z <= 0f) { hasPrev = false; continue; }
+                Vector2 cur = new Vector2(sp.x, h - sp.y);
+                if (hasPrev)
+                {
+                    Vector2 d = cur - prev;
+                    float len = d.magnitude;
+                    if (len > 0.5f)
+                        RectRot((cur.x + prev.x) * 0.5f, (cur.y + prev.y) * 0.5f, len + 1.5f, 4f * s,
+                            Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg, new Color(0.86f, 0.36f, 1f, 0.9f));
+                }
+                prev = cur;
+                hasPrev = true;
+            }
+        }
+        if (pl != null && pl.alive)
+        {
+            float d = Mathf.Sqrt(pl.x * pl.x + pl.z * pl.z);
+            if (d > zoneRadius)
+            {
+                float pulse = 0.16f + 0.06f * Mathf.Sin(Time.time * 6f);
+                Rect2(0, 0, w, h, new Color(0.45f, 0.1f, 0.8f, pulse));
+                GUIStyle ws = new GUIStyle(styleText);
+                ws.alignment = TextAnchor.MiddleCenter;
+                ws.fontStyle = FontStyle.Bold;
+                ws.fontSize = Mathf.RoundToInt(18 * s);
+                ws.normal.textColor = new Color(1f, 0.85f, 1f);
+                GUI.Label(new Rect(0, 62 * s, w, 28 * s), "ВНЕ ЗОНЫ! " + Mathf.RoundToInt(zoneDps) + " УРОНА/С", ws);
+            }
+        }
+    }
+
     void DrawHud()
     {
         float w = Screen.width, h = Screen.height;
@@ -4760,9 +5100,10 @@ public class ArenaRiftGame : MonoBehaviour
         if (s < 0.7f) s = 0.7f;
 
         if (vignetteTex != null) GUI.DrawTexture(new Rect(0, 0, w, h), vignetteTex);
+        if (mode == GameMode.Showdown) DrawShowdownOverlay(w, h, s);
 
         // счёт и таймер
-        float tw = (mode == GameMode.Deathmatch ? 170 : 300) * s, th = 44 * s;
+        float tw = (mode == GameMode.Deathmatch ? 170 : (mode == GameMode.Showdown ? 330 : 300)) * s, th = 44 * s;
         Rect2((w - tw) / 2f, 12 * s, tw, th, new Color(0.05f, 0.07f, 0.11f, 0.85f));
         GUIStyle scoreStyle = new GUIStyle(styleText);
         scoreStyle.alignment = TextAnchor.MiddleCenter;
@@ -4780,6 +5121,10 @@ public class ArenaRiftGame : MonoBehaviour
             topText = "ЗОНА  " + Mathf.RoundToInt(zoneProgress[0]) + "% : " + Mathf.RoundToInt(zoneProgress[1]) + "%"
                 + "    " + Mathf.CeilToInt(Mathf.Max(0f, timeLeft));
         }
+        else if (mode == GameMode.Showdown)
+        {
+            topText = "ОСТАЛОСЬ " + AliveCount() + "    " + Mathf.CeilToInt(Mathf.Max(0f, timeLeft)) + "с";
+        }
         else
         {
             topText = score[0] + "  :  " + score[1] + "    " + Mathf.CeilToInt(Mathf.Max(0f, timeLeft));
@@ -4790,8 +5135,9 @@ public class ArenaRiftGame : MonoBehaviour
         Unit p = GetPlayer();
         if (p != null)
         {
-            float bx = 18 * s, by = h - 132 * s, bw = 240 * s;
-            Rect2(bx, by, bw + 24 * s, 112 * s, new Color(0.05f, 0.07f, 0.11f, 0.82f));
+            float extra = mode == GameMode.Showdown ? 24 * s : 0f;
+            float bx = 18 * s, by = h - 132 * s - extra, bw = 240 * s;
+            Rect2(bx, by, bw + 24 * s, 112 * s + extra, new Color(0.05f, 0.07f, 0.11f, 0.82f));
 
             Rect2(bx + 12 * s, by + 16 * s, bw, 10 * s, new Color(1, 1, 1, 0.12f));
             float hpK = Mathf.Clamp01(p.hp / p.maxHp);
@@ -4812,6 +5158,14 @@ public class ArenaRiftGame : MonoBehaviour
             gs.normal.textColor = p.gadgetCharges > 0 ? new Color(0.75f, 0.92f, 1f) : new Color(0.5f, 0.55f, 0.65f);
             GUI.Label(new Rect(bx + 12 * s, by + 88 * s, bw, 24 * s),
                 "Гаджет (Q): " + p.gadgetCharges + " · " + p.def.gadgetName, gs);
+            if (mode == GameMode.Showdown)
+            {
+                GUIStyle cs2 = new GUIStyle(styleSmall);
+                cs2.alignment = TextAnchor.MiddleLeft;
+                cs2.fontSize = Mathf.RoundToInt(12 * s);
+                cs2.normal.textColor = new Color(1f, 0.84f, 0.4f);
+                GUI.Label(new Rect(bx + 12 * s, by + 110 * s, bw, 22 * s), "Кубы силы: " + p.cubes + "  (+10% урона и HP)", cs2);
+            }
         }
 
         // подсказка
@@ -4843,6 +5197,28 @@ public class ArenaRiftGame : MonoBehaviour
                 float k = Mathf.Clamp01(u.hp / u.maxHp);
                 Rect2(sx - bw / 2f + 1 * s, sy - bh / 2f + 1 * s, (bw - 2 * s) * k, bh - 2 * s,
                     u.team == 0 ? new Color(0.25f, 0.84f, 0.78f) : new Color(1f, 0.29f, 0.36f));
+                if (mode == GameMode.Showdown)
+                {
+                    GUIStyle ns = new GUIStyle(styleSmall);
+                    ns.alignment = TextAnchor.MiddleCenter;
+                    ns.fontStyle = FontStyle.Bold;
+                    ns.fontSize = Mathf.RoundToInt(11 * s);
+                    ns.normal.textColor = u.isPlayer ? new Color(0.55f, 1f, 0.8f) : new Color(1f, 1f, 1f, 0.92f);
+                    GUI.Label(new Rect(sx - 70 * s, sy - 34 * s, 140 * s, 20 * s), u.isPlayer ? "ВЫ" : u.def.name, ns);
+                }
+            }
+            if (mode == GameMode.Showdown)
+            {
+                foreach (var cr in crates)
+                {
+                    if (cr.hp >= cr.maxHp) continue;
+                    Vector3 csp = cam.WorldToScreenPoint(new Vector3(cr.x, 1.45f, cr.z));
+                    if (csp.z <= 0f) continue;
+                    float csx = csp.x, csy = h - csp.y;
+                    float cbw = 48 * s, cbh = 6 * s;
+                    Rect2(csx - cbw / 2f, csy - cbh / 2f, cbw, cbh, new Color(0, 0, 0, 0.65f));
+                    Rect2(csx - cbw / 2f + 1 * s, csy - cbh / 2f + 1 * s, (cbw - 2 * s) * Mathf.Clamp01(cr.hp / cr.maxHp), cbh - 2 * s, new Color(1f, 0.78f, 0.35f));
+                }
             }
         }
 
@@ -4920,7 +5296,10 @@ public class ArenaRiftGame : MonoBehaviour
 
         GUIStyle sc = new GUIStyle(styleText);
         sc.alignment = TextAnchor.MiddleCenter;
-        GUI.Label(new Rect(0, h * 0.3f + 80 * s, w, 40 * s), score[0] + " : " + score[1], sc);
+        string mid = mode == GameMode.Showdown
+            ? "МЕСТО: " + showdownPlace + " из " + units.Count + "   ·   кубы силы: " + (GetPlayer() != null ? GetPlayer().cubes : 0)
+            : (score[0] + " : " + score[1]);
+        GUI.Label(new Rect(0, h * 0.3f + 80 * s, w, 40 * s), mid, sc);
 
         GUIStyle tr = new GUIStyle(styleText);
         tr.alignment = TextAnchor.MiddleCenter;
