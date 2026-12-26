@@ -190,6 +190,7 @@ public class ArenaRiftGame : MonoBehaviour
     string boxResult = "";
     bool trailerMode = false;
     bool simShowdown = false;
+    bool shotTaken = false;
     float simT = 0f;
     int trailerFrame = 0;
     string trailerDir = "";
@@ -229,9 +230,11 @@ public class ArenaRiftGame : MonoBehaviour
             new RoadReward { threshold = 10, kind = "box", amount = 2, label = "2 лутбокса" },
             new RoadReward { threshold = 15, kind = "brawler", skinKey = "vector", label = "Боец: Вектор" },
             new RoadReward { threshold = 20, kind = "skin", skinKey = "gold_blitz", label = "Золотой Блиц" },
+            new RoadReward { threshold = 25, kind = "mode", skinKey = "gems", label = "Режим: Кристаллы" },
             new RoadReward { threshold = 30, kind = "gems", amount = 10, label = "10 гемов" },
             new RoadReward { threshold = 40, kind = "brawler", skinKey = "beam", label = "Боец: Луч" },
             new RoadReward { threshold = 50, kind = "skin", skinKey = "gold_vector", label = "Золотой Вектор" },
+            new RoadReward { threshold = 60, kind = "mode", skinKey = "hotzone", label = "Режим: Горячая зона" },
             new RoadReward { threshold = 75, kind = "box", amount = 3, label = "3 лутбокса" },
             new RoadReward { threshold = 100, kind = "skin", skinKey = "gold_beam", label = "Золотой Луч" },
             new RoadReward { threshold = 120, kind = "brawler", skinKey = "tank", label = "Боец: Буран" },
@@ -2631,8 +2634,9 @@ public class ArenaRiftGame : MonoBehaviour
         if (shotMenu && (state == GameState.Menu || state == GameState.Over || state == GameState.Play))
         {
             shotT += Time.deltaTime;
-            if (shotT > 1.2f && shotT < 1.3f)
+            if (!shotTaken && shotT > 1.2f)
             {
+                shotTaken = true;
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(
                     System.IO.Path.Combine(Application.dataPath, ".."), "menu.png"));
             }
@@ -3858,6 +3862,7 @@ public class ArenaRiftGame : MonoBehaviour
             if (r.kind == "coins") { coins += r.amount; PlayerPrefs.SetInt("coins", coins); }
             else if (r.kind == "gems") { gems += r.amount; PlayerPrefs.SetInt("gems", gems); }
             else if (r.kind == "box") { boxes += r.amount; PlayerPrefs.SetInt("boxes", boxes); }
+            else if (r.kind == "mode") { PlayerPrefs.SetInt("mode_" + r.skinKey, 1); }
             else if (r.kind == "brawler") { PlayerPrefs.SetInt("unlocked_" + r.skinKey, 1); }
             else if (r.kind == "skin") { PlayerPrefs.SetInt("skin_" + r.skinKey, 1); }
             lastRewards.Add(r.label);
@@ -4567,6 +4572,12 @@ public class ArenaRiftGame : MonoBehaviour
                 DrawRound(ir, new Color(1f, 0.62f, 0.2f, 1f), new Color(0.4f, 0.2f, 0.05f, 1f), 8);
                 Txt(ir, "Л", 15 * s, new Color(0.12f, 0.06f, 0.02f), TextAnchor.MiddleCenter, FontStyle.Bold);
             }
+            else if (r.kind == "mode")
+            {
+                Color mc = r.skinKey == "gems" ? new Color(0.25f, 0.9f, 0.85f) : new Color(1f, 0.55f, 0.2f);
+                DrawRound(ir, mc, new Color(0.08f, 0.1f, 0.16f, 1f), 8);
+                Txt(ir, r.skinKey == "gems" ? "К" : "Г", 15 * s, new Color(0.03f, 0.06f, 0.1f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            }
             else
             {
                 DrawRound(ir, new Color(1f, 0.78f, 0.2f, 1f), new Color(0.5f, 0.34f, 0.06f, 1f), 8);
@@ -5043,6 +5054,28 @@ public class ArenaRiftGame : MonoBehaviour
             menuPanel = 0;
     }
 
+    int ModeRequiredTrophies(GameMode m)
+    {
+        if (m == GameMode.Gems) return 25;
+        if (m == GameMode.HotZone) return 60;
+        return 0;
+    }
+
+    bool IsModeUnlocked(GameMode m)
+    {
+        int need = ModeRequiredTrophies(m);
+        if (need <= 0) return true;
+        string id = m == GameMode.Gems ? "gems" : "hotzone";
+        if (PlayerPrefs.GetInt("mode_" + id, 0) == 1) return true;
+        if (TotalTrophies() >= need)
+        {
+            PlayerPrefs.SetInt("mode_" + id, 1);
+            PlayerPrefs.Save();
+            return true;
+        }
+        return false;
+    }
+
     string ModeName(GameMode m)
     {
         if (m == GameMode.Gems) return "КРИСТАЛЛЫ";
@@ -5111,21 +5144,36 @@ public class ArenaRiftGame : MonoBehaviour
         {
             GameMode m = modes[i];
             Rect row = new Rect(p.x + 26 * s, p.y + 64 * s + i * 142 * s, pw - 52 * s, 134 * s);
+            bool unlockedM = IsModeUnlocked(m);
             bool sel = mode == m;
-            bool hover = row.Contains(Event.current.mousePosition);
-            DrawRound(row, sel ? new Color(0.10f, 0.20f, 0.26f, 1f) : new Color(0.07f, 0.10f, 0.16f, 1f),
-                sel ? new Color(0.25f, 0.84f, 0.78f, 1f) : (hover ? new Color(0.35f, 0.45f, 0.62f, 0.9f) : new Color(0.16f, 0.22f, 0.34f, 1f)), 16);
+            bool hover = unlockedM && row.Contains(Event.current.mousePosition);
+            DrawRound(row, !unlockedM ? new Color(0.06f, 0.08f, 0.12f, 1f) : (sel ? new Color(0.10f, 0.20f, 0.26f, 1f) : new Color(0.07f, 0.10f, 0.16f, 1f)),
+                !unlockedM ? new Color(0.18f, 0.22f, 0.32f, 1f) : (sel ? new Color(0.25f, 0.84f, 0.78f, 1f) : (hover ? new Color(0.35f, 0.45f, 0.62f, 0.9f) : new Color(0.16f, 0.22f, 0.34f, 1f))), 16);
 
             Rect thumb = new Rect(row.x + 12 * s, row.y + 12 * s, 110 * s, 110 * s);
             DrawRound(thumb, new Color(0.04f, 0.06f, 0.1f, 1f), new Color(0.2f, 0.28f, 0.42f, 1f), 14);
             DrawModeIcon(new Rect(thumb.x + 29 * s, thumb.y + 29 * s, 52 * s, 52 * s), m, s);
+            if (!unlockedM)
+            {
+                DrawRound(new Rect(thumb.x + 16 * s, thumb.y + 42 * s, 78 * s, 26 * s), new Color(0.03f, 0.04f, 0.07f, 0.92f), new Color(0.3f, 0.35f, 0.48f, 1f), 8);
+                Txt(new Rect(thumb.x + 16 * s, thumb.y + 42 * s, 78 * s, 26 * s), "ЗАКРЫТО", 10 * s, new Color(0.8f, 0.85f, 0.95f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            }
 
-            Txt(new Rect(row.x + 138 * s, row.y + 14 * s, row.width - 300 * s, 30 * s), ModeName(m), 20 * s, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Txt(new Rect(row.x + 138 * s, row.y + 46 * s, row.width - 300 * s, 22 * s), ModeMap(m), 13 * s, new Color(1f, 0.82f, 0.4f), TextAnchor.MiddleLeft);
-            Txt(new Rect(row.x + 138 * s, row.y + 74 * s, row.width - 340 * s, 44 * s), ModeDesc(m), 12 * s, new Color(0.75f, 0.82f, 0.94f), TextAnchor.UpperLeft, FontStyle.Normal, true);
+            Txt(new Rect(row.x + 138 * s, row.y + 14 * s, row.width - 300 * s, 30 * s), ModeName(m), 20 * s,
+                unlockedM ? Color.white : new Color(0.6f, 0.66f, 0.8f), TextAnchor.MiddleLeft, FontStyle.Bold);
+            string mapLine = unlockedM ? ModeMap(m) : ("Откроется на " + ModeRequiredTrophies(m) + " кубках трофейного пути");
+            Txt(new Rect(row.x + 138 * s, row.y + 46 * s, row.width - 300 * s, 22 * s), mapLine, 13 * s,
+                unlockedM ? new Color(1f, 0.82f, 0.4f) : new Color(0.72f, 0.66f, 0.5f), TextAnchor.MiddleLeft);
+            Txt(new Rect(row.x + 138 * s, row.y + 74 * s, row.width - 340 * s, 44 * s), ModeDesc(m), 12 * s,
+                unlockedM ? new Color(0.75f, 0.82f, 0.94f) : new Color(0.5f, 0.56f, 0.68f), TextAnchor.UpperLeft, FontStyle.Normal, true);
 
             Rect btn = new Rect(row.x + row.width - 180 * s, row.y + 46 * s, 164 * s, 46 * s);
-            if (RoundButton(btn, sel ? "ВЫБРАНО" : "ВЫБРАТЬ",
+            if (!unlockedM)
+            {
+                DrawRound(btn, new Color(0.1f, 0.12f, 0.18f, 1f), new Color(0.22f, 0.27f, 0.38f, 1f), 14);
+                Txt(btn, ModeRequiredTrophies(m) + " КУБКОВ", 13 * s, new Color(0.72f, 0.78f, 0.92f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            }
+            else if (RoundButton(btn, sel ? "ВЫБРАНО" : "ВЫБРАТЬ",
                 sel ? new Color(0.2f, 0.55f, 0.5f, 1f) : new Color(0.25f, 0.84f, 0.78f, 1f),
                 sel ? new Color(0.3f, 0.65f, 0.6f, 1f) : new Color(0.36f, 0.95f, 0.87f, 1f),
                 new Color(0.04f, 0.2f, 0.18f, 1f), 14 * s, sel ? new Color(0.8f, 0.95f, 0.9f) : new Color(0.02f, 0.13f, 0.12f)))
